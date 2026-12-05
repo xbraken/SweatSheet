@@ -75,6 +75,7 @@ export const EXERCISES: Exercise[] = [
   { name: 'Seated Leg Curl', category: 'Legs', type: 'weights' },
   { name: 'Hip Thrust', category: 'Legs', type: 'weights' },
   { name: 'Calf Raise', category: 'Legs', type: 'weights' },
+  { name: 'Single Leg Calf Raise', category: 'Legs', type: 'weights' },
   { name: 'Seated Calf Raise', category: 'Legs', type: 'weights' },
   { name: 'Glute Bridge', category: 'Legs', type: 'bodyweight' },
   { name: 'Step Up', category: 'Legs', type: 'bodyweight' },
