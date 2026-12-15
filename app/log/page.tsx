@@ -23,13 +23,14 @@ import { loadBar } from '@/lib/plates'
 import NextSuggestion from '@/components/log/NextSuggestion'
 import { RestButton, playChime, unlockChime } from '@/components/log/RestTimer'
 import { cardioIcon } from '@/lib/cardio-activity'
+import { compareLogged, loggedTimeLabel } from '@/lib/log-order'
 
 type SetRow = { id: number; weight: number; reps: number; duration_secs: number; done: boolean }
 type LoggedSet = { id: number; weight: number; reps: number; duration_secs: number | null }
-type LoggedLift = { block_id: number; exercise: string; set_count: number; max_weight: number; max_duration: number | null; sets: LoggedSet[]; notes: string | null }
+type LoggedLift = { block_id: number; exercise: string; set_count: number; max_weight: number; max_duration: number | null; sets: LoggedSet[]; notes: string | null; created_at?: string | null }
 // Saved on this phone while offline, waiting for the queue to sync
 type PendingSave = { key: number; label: string; detail: string; cardio: boolean }
-type LoggedCardio = { block_id: number; cardio_id: number; activity: string; distance: string | null; duration: string | null; pace: string | null; notes: string | null }
+type LoggedCardio = { block_id: number; cardio_id: number; activity: string; distance: string | null; duration: string | null; pace: string | null; notes: string | null; created_at?: string | null }
 type Routine = { id: number; name: string; exercises: string[] }
 type PendingBlock = { exercise: string; exerciseType: 'weights' | 'bodyweight' | 'timed'; sets: SetRow[] }
 type ActiveRoutine = { id: number; name: string; exercises: string[]; currentIndex: number; pending: Record<number, PendingBlock> }
@@ -79,6 +80,16 @@ export default function LogPage() {
   const [loggedCardio, setLoggedCardio] = useState<LoggedCardio[]>([])
   const [loadingToday, setLoadingToday] = useState(true)
 
+  // One list of the day's lifts + cardio, oldest first so the newest sits right above "Log workout"
+  const logEntries = useMemo(() => [
+    ...loggedLifts.map(lift => ({ kind: 'lift' as const, block_id: lift.block_id, created_at: lift.created_at, lift })),
+    ...loggedCardio.map(cardio => ({ kind: 'cardio' as const, block_id: cardio.block_id, created_at: cardio.created_at, cardio })),
+  ].sort(compareLogged), [loggedLifts, loggedCardio])
+
+  // After logging, bring the new entry (and the button below it) into view once the list renders
+  const addButtonRef = useRef<HTMLDivElement>(null)
+  const scrollToNewestRef = useRef(false)
+
   // Pickers
   const [showTypePicker, setShowTypePicker] = useState(false)
   const [showExPicker, setShowExPicker] = useState(false)
@@ -115,6 +126,12 @@ export default function LogPage() {
   const [plateCalcKg, setPlateCalcKg] = useState<number | null>(null)
   const [suggestApplied, setSuggestApplied] = useState(false)
   const [pendingSaves, setPendingSaves] = useState<PendingSave[]>([])
+  // Scroll the newest entry into view after a save (see scrollToNewestRef)
+  useEffect(() => {
+    if (!scrollToNewestRef.current || view.type !== 'list' || loadingToday) return
+    scrollToNewestRef.current = false
+    requestAnimationFrame(() => addButtonRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }))
+  }, [view.type, loadingToday, logEntries, pendingSaves])
 
   // Cardio logging state
   const [cardioDistance, setCardioDistance] = useState('')
@@ -491,6 +508,7 @@ export default function LogPage() {
       localStorage.removeItem(DRAFT_KEY)
       setActiveRoutine(null)
       setSets([{ id: 1, weight: 60, reps: 8, duration_secs: 0, done: false }])
+      scrollToNewestRef.current = true
       refreshCurrent()
       setView({ type: 'list' })
     } finally {
@@ -560,6 +578,7 @@ export default function LogPage() {
       }
       localStorage.removeItem(DRAFT_KEY)
       setSets([{ id: 1, weight: 60, reps: 8, duration_secs: 0, done: false }])
+      scrollToNewestRef.current = true
       if (r.status === 'ok') refreshCurrent()
       setView({ type: 'list' })
     } finally {
@@ -590,6 +609,7 @@ export default function LogPage() {
         }
         refreshCurrent()
       }
+      scrollToNewestRef.current = true
       localStorage.removeItem(DRAFT_KEY)
       setView({ type: 'list' })
     } finally {
@@ -1253,19 +1273,11 @@ export default function LogPage() {
           </div>
         ) : (
           <div className="space-y-3 mb-6">
-            {!browsedDate && pendingSaves.map(p => (
-              <div key={p.key} className="bg-surface-container rounded-2xl px-4 py-3.5 flex items-center gap-3 border border-dashed border-surface-container-highest animate-fade-in">
-                <span className={`material-symbols-outlined ${p.cardio ? 'text-tertiary' : 'text-primary-container'}`}>{p.cardio ? 'directions_run' : 'fitness_center'}</span>
-                <div className="flex-1 min-w-0">
-                  <p className="font-headline font-bold text-on-surface truncate">{p.label}</p>
-                  <p className="text-xs text-outline">{p.detail}</p>
-                </div>
-                <span className="flex items-center gap-1 text-[10px] font-bold font-label text-outline">
-                  <span className="material-symbols-outlined text-sm">cloud_off</span>Waiting to sync
-                </span>
-              </div>
-            ))}
-            {loggedLifts.map(l => (
+            {logEntries.map(e => {
+              const time = loggedTimeLabel(e.created_at)
+              if (e.kind === 'lift') {
+                const l = e.lift
+                return (
               <SwipeableCard key={l.block_id} onDelete={() => deleteBlock(l.block_id)}
                 className={`bg-surface-container rounded-2xl px-4 py-3.5 ${fadingBlocks.has(l.block_id) ? 'animate-fade-out' : 'animate-fade-in'}`}>
                 <div className="flex items-center justify-between">
@@ -1282,6 +1294,7 @@ export default function LogPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
+                    {time && <span className="text-[10px] font-label text-outline-variant">{time}</span>}
                     <button onClick={() => setEditLift({ blockId: l.block_id, exercise: l.exercise, sets: [...l.sets], notes: l.notes ?? '' })}>
                       <span className="material-symbols-outlined text-outline text-lg">edit</span>
                     </button>
@@ -1308,8 +1321,10 @@ export default function LogPage() {
                   <p className="text-xs text-outline-variant mt-1.5 ml-9 italic">{l.notes}</p>
                 )}
               </SwipeableCard>
-            ))}
-            {loggedCardio.map(c => (
+                )
+              }
+              const c = e.cardio
+              return (
               <SwipeableCard key={c.block_id} onDelete={() => deleteBlock(c.block_id)}
                 className={`bg-surface-container rounded-2xl px-4 py-3.5 ${fadingBlocks.has(c.block_id) ? 'animate-fade-out' : 'animate-fade-in'}`}>
                 <div className="flex items-center justify-between">
@@ -1326,6 +1341,7 @@ export default function LogPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
+                    {time && <span className="text-[10px] font-label text-outline-variant">{time}</span>}
                     <button onClick={() => setEditCardio({ blockId: c.block_id, cardioId: c.cardio_id, activity: c.activity, distance: c.distance ?? '', duration: c.duration ?? '', notes: c.notes ?? '' })}>
                       <span className="material-symbols-outlined text-outline text-lg">edit</span>
                     </button>
@@ -1338,13 +1354,26 @@ export default function LogPage() {
                   <p className="text-xs text-outline-variant mt-1.5 ml-9 italic">{c.notes}</p>
                 )}
               </SwipeableCard>
+              )
+            })}
+            {!browsedDate && pendingSaves.map(p => (
+              <div key={p.key} className="bg-surface-container rounded-2xl px-4 py-3.5 flex items-center gap-3 border border-dashed border-surface-container-highest animate-fade-in">
+                <span className={`material-symbols-outlined ${p.cardio ? 'text-tertiary' : 'text-primary-container'}`}>{p.cardio ? 'directions_run' : 'fitness_center'}</span>
+                <div className="flex-1 min-w-0">
+                  <p className="font-headline font-bold text-on-surface truncate">{p.label}</p>
+                  <p className="text-xs text-outline">{p.detail}</p>
+                </div>
+                <span className="flex items-center gap-1 text-[10px] font-bold font-label text-outline">
+                  <span className="material-symbols-outlined text-sm">cloud_off</span>Waiting to sync
+                </span>
+              </div>
             ))}
           </div>
         )}
 
         {/* Add button — only shown for today */}
         {!browsedDate && (
-          <div className="mt-auto">
+          <div ref={addButtonRef} className="mt-auto scroll-mb-28 md:scroll-mb-12">
             <button
               onClick={() => setShowTypePicker(true)}
               className="w-full flex items-center justify-center gap-3 p-4 bg-surface-container rounded-2xl active:scale-95 transition-all border border-dashed border-surface-container-highest hover:border-primary-container/40"

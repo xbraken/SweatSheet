@@ -52,13 +52,14 @@ export async function GET(req: NextRequest) {
               COUNT(st.id) as set_count,
               MAX(st.weight) as max_weight,
               MAX(st.duration_secs) as max_duration,
-              MAX(b.notes) as notes
+              MAX(b.notes) as notes,
+              COALESCE(MAX(b.created_at), MIN(st.logged_at)) as created_at
             FROM blocks b
             JOIN sessions s ON b.session_id = s.id
             JOIN sets st ON st.block_id = b.id
             WHERE s.user_id = ? AND s.date = ? AND b.type = 'lift'
             GROUP BY b.id, st.exercise
-            ORDER BY b.id DESC`,
+            ORDER BY b.id ASC`,
       args: [session.userId, today],
     }),
     db.execute({
@@ -71,12 +72,12 @@ export async function GET(req: NextRequest) {
       args: [session.userId, today],
     }),
     db.execute({
-      sql: `SELECT b.id as block_id, c.id as cardio_id, c.activity, c.distance, c.duration, c.pace, b.notes
+      sql: `SELECT b.id as block_id, c.id as cardio_id, c.activity, c.distance, c.duration, c.pace, b.notes, b.created_at
             FROM blocks b
             JOIN sessions s ON b.session_id = s.id
             JOIN cardio c ON c.block_id = b.id
             WHERE s.user_id = ? AND s.date = ?
-            ORDER BY b.id DESC`,
+            ORDER BY b.id ASC`,
       args: [session.userId, today],
     }),
     db.execute({
@@ -228,7 +229,7 @@ export async function POST(req: NextRequest) {
       }
 
       const blockRes = await db.execute({
-        sql: 'INSERT INTO blocks (session_id, type, position, notes, client_id) VALUES (?, ?, ?, ?, ?) RETURNING id',
+        sql: 'INSERT INTO blocks (session_id, type, position, notes, client_id, created_at) VALUES (?, ?, ?, ?, ?, datetime(\'now\')) RETURNING id',
         args: [sessionId, 'lift', position, notes || null, clientId],
       })
       const blockId = blockRes.rows[0].id as number
@@ -300,7 +301,7 @@ export async function POST(req: NextRequest) {
       const blockType = cardioBlockType(activity)
 
       const blockRes = await db.execute({
-        sql: 'INSERT INTO blocks (session_id, type, position, notes, client_id) VALUES (?, ?, ?, ?, ?) RETURNING id',
+        sql: 'INSERT INTO blocks (session_id, type, position, notes, client_id, created_at) VALUES (?, ?, ?, ?, ?, datetime(\'now\')) RETURNING id',
         args: [sessionId, blockType, position, notes || null, clientId],
       })
       const blockId = blockRes.rows[0].id as number
