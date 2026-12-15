@@ -6,7 +6,7 @@ export const db = createClient({
 })
 
 // Increment this whenever new migrations are added
-const SCHEMA_VERSION = 15
+const SCHEMA_VERSION = 16
 
 let _initPromise: Promise<void> | null = null
 
@@ -258,6 +258,15 @@ async function _runInit() {
   // friends keep access; new follows are inserted as 'pending' until the other person accepts.
   try { await db.execute(`ALTER TABLE follows ADD COLUMN status TEXT NOT NULL DEFAULT 'accepted'`) } catch { /* exists */ }
   await db.execute(`CREATE INDEX IF NOT EXISTS idx_follows_following_status ON follows(following_id, status)`)
+
+  // v16 — when each block was logged, so the Log view can list a day's entries in the order
+  // they happened. Additive only: SQLite can't ALTER in a datetime('now') default, so a trigger
+  // stamps every new block (manual logs and imports alike). Older blocks stay NULL and the
+  // Log view falls back to their insertion order.
+  try { await db.execute(`ALTER TABLE blocks ADD COLUMN created_at TEXT`) } catch { /* exists */ }
+  await db.execute(`CREATE TRIGGER IF NOT EXISTS trg_blocks_created_at AFTER INSERT ON blocks
+    FOR EACH ROW WHEN NEW.created_at IS NULL
+    BEGIN UPDATE blocks SET created_at = datetime('now') WHERE id = NEW.id; END`)
 
   // Mark schema as current — future cold starts skip all DDL above
   await db.execute(`CREATE TABLE IF NOT EXISTS _meta (key TEXT PRIMARY KEY, value TEXT)`)
